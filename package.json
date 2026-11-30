@@ -26,7 +26,7 @@
     "cookie-parser": "^1.4.7",
     "google-auth-library": "^10.5.0",
     "googleapis": "^169.0.0",
-    "hono": "^4.13.16",
+    "hono": "^4.13.23",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.13.1",
     "tsx": "^4.21.0"
@@ -36,7 +36,7 @@
     "@hono/vite-dev-server": "^0.18.2",
     "@types/pg": "^8.11.10",
     "esbuild": "0.27.2",
-    "vite": "^6.3.5",
+    "vite": "^6.4.6",
     "wrangler": "4.153.0"
   }
 }
