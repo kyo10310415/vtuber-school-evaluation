@@ -7,6 +7,10 @@ Wranglerは4.153.0に固定しています。内部依存はMiniflare 5のベー
 `npm run cf-typegen` のローカル互換性を確認してください。実APIの認証情報や本番DBは
 検証に使いません。Render向けビルドでは既存の処理により開発依存を除去します。
 
+Miniflareが `ws` 8.21.0 を固定しているため、Miniflare配下の `ws` だけを
+[GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) の修正版 `8.23.0` に
+上書きしています。Wranglerの更新時に、Miniflareが修正版を採用していればこの上書きを削除してください。
+
 ## Node.jsの実行バージョン
 
 ローカルとRenderのNode.jsは、`.node-version`の`22.23.5`を使用します。依存パッケージの更新とは別に、実行環境のセキュリティ更新を適用するための固定です。Renderに`NODE_VERSION`が設定されている場合はそちらが優先されるため、配備後のログで実際のバージョンを確認してください。今後のパッチ更新時は、`npm run test:security`と`npm run build`を隔離環境で確認してから、このファイルを更新します。
