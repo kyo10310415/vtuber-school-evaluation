@@ -70,6 +70,17 @@ test('empty/header-invalid/invalid-JSON cache retains null contract with no priv
     const f = fixture([{ data: { values } }]); assert.equal(await read(f), null); privateLogsAbsent(f);
   }
 });
+
+test('X cache reuses verified zero activity and continues to reject unverified or rate-limited zero results', async () => {
+  const zeroActivity = { followersCount: 0, tweetsInMonth: 0, verifiedZeroActivity: true };
+  const f = fixture([{ data: { values: [headers,
+    row(zeroActivity, '2026-10-01'),
+    row({ ...zeroActivity, verifiedZeroActivity: undefined }, '2026-10-02'),
+    row({ ...zeroActivity, rateLimited: true }, '2026-10-03'),
+  ] } }]);
+  assert.equal(JSON.stringify(await read(f, 'x')), JSON.stringify(zeroActivity));
+  privateLogsAbsent(f);
+});
 test('cache read provider rejection, fetch exception and JSON exception retain null and omit raw errors', async () => {
   for (const response of [{ ok: false }, new Error(marker), { jsonError: true }]) {
     const f = fixture([response]); assert.equal(await read(f), null); assert.equal(f.requests.length, 1); assert.equal(f.textReads(), 0); privateLogsAbsent(f);

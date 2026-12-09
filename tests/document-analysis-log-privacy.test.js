@@ -16,10 +16,10 @@ function logger(logs) {
   return Object.fromEntries(['log', 'warn', 'error'].map(level => [level, (...args) => logs.push(args)]));
 }
 function safe(logs) { assert.equal(JSON.stringify(logs).includes(marker), false); }
-function googleFixture({ exportFailure = false } = {}) {
+function googleFixture({ exportFailure = false, exportText } = {}) {
   const logs = [], requests = [];
   const fallback = marker + '-speaker: ' + marker + '-fallback';
-  const text = [marker + '-speaker: ' + marker + '-first', 'Speaker: second', 'Tutor: third'].join('\n');
+  const text = exportText ?? [marker + '-speaker: ' + marker + '-first', 'Speaker: second', 'Tutor: third'].join('\n');
   const box = { module: { exports: {} }, console: logger(logs),
     getAccessToken: async () => marker + '-token', extractFolderId: () => marker + '-folder',
     fetch: async (url, options) => {
@@ -58,21 +58,60 @@ test('actual document export exception keeps body fallback and never logs provid
   assert.equal(doc.messages.length, 1); safe(f.logs);
   assert.equal(f.logs.some(args => args[0] === '[fetchDocumentContent] Export failed; using document body fallback'), true);
 });
+
+test('blank lines before a transcript end marker do not drop preceding dialogue', async () => {
+  const f = googleFixture({ exportText: [
+    'メモの見出し', '先生: 質問です', '生徒: 回答です', '', '',
+    '00:00:04 文字起こしが終了しました', 'この行は文字起こし外です',
+  ].join('\r\n') });
+  const doc = await f.api.fetchDocumentContent('synthetic-account', 'synthetic-document');
+  assert.equal(doc.messages.length, 2);
+  assert.equal(doc.messages[0].content, '質問です');
+  assert.equal(doc.messages[1].content, '回答です');
+  safe(f.logs);
+});
 function geminiFixture(fail, comprehension = { grade: 'C', correctAnswers: 2, totalQuestions: 7 }) {
-  const logs = [], prompts = [], calls = [];
+  const logs = [], prompts = [], calls = [], delays = [];
   const box = { module: { exports: {} }, console: logger(logs),
+    setTimeout: (callback, delay) => { delays.push(delay); callback(); },
     GoogleGenerativeAI: class { getGenerativeModel(options) { calls.push(options); return { generateContent: async prompt => {
       prompts.push(prompt);
+      const status = Array.isArray(fail) ? fail[prompts.length - 1] : undefined;
+      if (status) throw Object.assign(new Error(marker), { status });
       if (fail === 'quota') throw Object.assign(new Error(marker), { status: 429, errorDetails: [{ violations: [{ quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests' }] }] });
       if (fail === true) throw new Error(marker + '-provider-error');
       return { response: { text: () => '```json\n' + JSON.stringify(fail === 'incomplete' ? {} : { lateness: { grade: 'S' }, mission: { grade: 'a', reason: marker + '-reason' }, activeListening: { grade: 'B' }, comprehension }) + '\n```' } };
     } }; } },
   };
   vm.runInNewContext(geminiCode, box);
-  return { analyzer: new box.module.exports.GeminiAnalyzer('synthetic-key'), logs, prompts, calls };
+  return { analyzer: new box.module.exports.GeminiAnalyzer('synthetic-key'), logs, prompts, calls, delays };
 }
 const memo = { documentId: marker + '-id', title: marker + '-title', content: marker,
   messages: [{ speaker: marker + '-speaker', content: marker + '-message' }] };
+test('scheduled Gemini analysis retries only transient request failures with bounded delays', async () => {
+  const recovered = geminiFixture([500, 503]);
+  const result = await recovered.analyzer.analyzeTrainingSession(memo, { retryTransient: true });
+  assert.equal(result.mission.grade, 'A');
+  assert.equal(recovered.prompts.length, 3);
+  assert.ok(recovered.delays[0] >= 1000 && recovered.delays[0] < 1250);
+  assert.ok(recovered.delays[1] >= 2000 && recovered.delays[1] < 2250);
+  safe(recovered.logs);
+
+  for (const [statuses, retryTransient, attempts] of [
+    [[503, 503, 503, 503], true, 3],
+    [[429], true, 1],
+    [[400], true, 1],
+    [[503], false, 1],
+  ]) {
+    const f = geminiFixture(statuses);
+    await assert.rejects(() => f.analyzer.analyzeTrainingSession(memo, { retryTransient }),
+      statuses[0] === 429 ? /利用上限/ : /分析に失敗/);
+    assert.equal(f.prompts.length, attempts);
+    assert.equal(f.delays.length, attempts - 1);
+    safe(f.logs);
+  }
+});
+
 test('actual Gemini analysis keeps private prompt and parsed response while logging only phases and lengths', async () => {
   const f = geminiFixture(false); const result = await f.analyzer.analyzeTrainingSession(memo);
   assert.equal(f.prompts.length, 1); assert.equal(f.prompts[0].includes(marker + '-message'), true);

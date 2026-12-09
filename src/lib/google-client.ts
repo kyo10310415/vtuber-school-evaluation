@@ -474,6 +474,7 @@ export async function fetchDocumentContent(
       const lines = fullText.split('\n');
       const transcriptLines: string[] = [];
       let consecutiveSpeakerLines = 0;
+      let speakerRunStartIndex = 0;
       let transcriptStartIndex = -1;
       
       // まず、連続する発話者パターンを検出
@@ -488,10 +489,11 @@ export async function fetchDocumentContent(
         const hasSpeaker = /^[^\s:：]{2,20}[:：]\s*.+/.test(line);
         
         if (hasTimestamp || hasSpeaker) {
+          if (consecutiveSpeakerLines === 0) speakerRunStartIndex = i;
           consecutiveSpeakerLines++;
           if (consecutiveSpeakerLines >= 3 && transcriptStartIndex === -1) {
             // 3行以上連続で発話パターンがあれば文字起こしと判定
-            transcriptStartIndex = i - consecutiveSpeakerLines + 1;
+            transcriptStartIndex = speakerRunStartIndex;
             console.log('[fetchDocumentContent] Transcript detected at line', transcriptStartIndex);
           }
         } else if (!line) {
