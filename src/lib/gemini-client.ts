@@ -12,7 +12,10 @@ export class GeminiAnalyzer {
   }
 
   // トークメモを分析して評価を返す
-  async analyzeTrainingSession(talkMemo: TalkMemoDocument): Promise<GeminiAnalysisResult> {
+  async analyzeTrainingSession(
+    talkMemo: TalkMemoDocument,
+    { retryTransient = false } = {}
+  ): Promise<GeminiAnalysisResult> {
     if (!talkMemo.messages.some(message => message.content.trim())) {
       throw new Error('トークメモに分析できる発言がありません');
     }
@@ -22,7 +25,7 @@ export class GeminiAnalyzer {
       console.log('[GeminiAnalyzer] Starting document analysis');
       console.log('[GeminiAnalyzer] Message count:', talkMemo.messages.length);
       
-      const result = await this.model.generateContent(prompt);
+      const result = await this.generateContent(prompt, retryTransient ? 3 : 1);
       const response = await result.response;
       const text = response.text();
       
@@ -64,6 +67,20 @@ export class GeminiAnalyzer {
       }
       if (status !== undefined) console.warn('[GeminiAnalyzer] HTTP status:', status);
       throw new Error('Gemini によるトークメモ分析に失敗しました');
+    }
+  }
+
+  private async generateContent(prompt: string, maxAttempts: number) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.model.generateContent(prompt);
+      } catch (error: any) {
+        const status = error?.status;
+        if (attempt >= maxAttempts || (status !== 500 && status !== 503)) throw error;
+        console.warn('[GeminiAnalyzer] Retrying transient request', { status, attempt });
+        const delay = 1000 * 2 ** (attempt - 1) + Math.floor(Math.random() * 250);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
     }
   }
 

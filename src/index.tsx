@@ -4070,7 +4070,7 @@ async function handleAutoEvaluation(c: any, partitionMode: 'plan' | 'execute' | 
             } else {
               const talkMemo = await fetchDocumentContent(GOOGLE_SERVICE_ACCOUNT, monthDocs[0].id)
               if (!gemini) throw new Error('Gemini analyzer not initialized')
-              const geminiAnalysis = await gemini.analyzeTrainingSession(talkMemo)
+              const geminiAnalysis = await gemini.analyzeTrainingSession(talkMemo, { retryTransient: partitionMode === 'execute' })
               const proLevelResult = evaluateStudent(
                 student,
                 absenceDataList.find(a => a.studentId === student.studentId),

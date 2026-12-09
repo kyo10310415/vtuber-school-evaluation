@@ -107,7 +107,8 @@ export async function getCachedEvaluation(
           }
           
           if (evaluationType === 'x') {
-            isIncomplete = cachedData.tweetsInMonth === 0 && cachedData.followersCount === 0;
+            isIncomplete = cachedData.tweetsInMonth === 0 && cachedData.followersCount === 0 &&
+              (cachedData.verifiedZeroActivity !== true || cachedData.rateLimited === true);
             if (isIncomplete) {
               console.log('[Cache] Incomplete X cache skipped')
               continue  // 不完全データは候補から除外

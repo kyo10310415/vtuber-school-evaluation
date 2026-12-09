@@ -10,6 +10,7 @@ export interface XUserMetrics {
   userId: string;
   username: string;
   followersCount: number;
+  verifiedZeroFollowers?: true;
   followingCount: number;
   tweetCount: number;
   listedCount: number;
@@ -41,6 +42,7 @@ export interface XEvaluation {
   
   // 投稿頻度
   tweetsInMonth: number;
+  verifiedZeroActivity?: true;
   dailyTweetCount: number;
   meetsDailyTweetGoal: boolean; // 1日2回投稿目標達成
   
@@ -132,6 +134,7 @@ export async function fetchXUserByUsername(
       userId: user.id,
       username: user.username,
       followersCount: metrics.followers_count || 0,
+      ...(metrics.followers_count === 0 ? { verifiedZeroFollowers: true } : {}),
       followingCount: metrics.following_count || 0,
       tweetCount: metrics.tweet_count || 0,
       listedCount: metrics.listed_count || 0,
@@ -198,7 +201,7 @@ export async function fetchRecentTweets(
   userId: string,
   maxResults: number = 100,
   targetMonth?: string // 追加: 対象月 (YYYY-MM 形式)
-): Promise<{ tweets: XTweet[], rateLimited: boolean, unavailable?: boolean }> {
+): Promise<{ tweets: XTweet[], rateLimited: boolean, unavailable?: boolean, verifiedEmpty?: boolean }> {
   if (!userId) {
     console.error('[X API] userId is empty in fetchRecentTweets');
     return { tweets: [], rateLimited: false };
@@ -227,6 +230,7 @@ export async function fetchRecentTweets(
   // すべてのツイートを格納する配列
   let allTweets: XTweet[] = [];
   let nextToken: string | undefined = undefined;
+  let verifiedEmpty = false;
   let pageCount = 0;
   const maxPages = 1; // ✅ 月間クォータ対策: 1ページ（100件）のみ取得に制限
 
@@ -280,6 +284,9 @@ export async function fetchRecentTweets(
       console.log(`[X API] Retrieved ${data.data?.length || 0} tweets on page ${pageCount}`);
 
       if (!data.data || data.data.length === 0) {
+        verifiedEmpty = data.meta?.result_count === 0 && !data.meta.next_token &&
+          (data.data === undefined || Array.isArray(data.data)) &&
+          (data.errors === undefined || (Array.isArray(data.errors) && data.errors.length === 0));
         console.log(`[X API] No more tweets found for user: ${userId}`);
         break;
       }
@@ -331,7 +338,7 @@ export async function fetchRecentTweets(
     } while (nextToken && pageCount < maxPages);
     
     console.log(`[X API] Total tweets retrieved: ${allTweets.length} (${pageCount} pages)`);
-    return { tweets: allTweets, rateLimited: false };
+    return { tweets: allTweets, rateLimited: false, ...(verifiedEmpty && { verifiedEmpty }) };
     
   } catch (error: any) {
     throw new Error('Xの投稿データを取得できませんでした');
@@ -431,7 +438,8 @@ export async function evaluateXAccount(
 
     // 2. 対象月のツイートを取得（リプライ除外、対象月のみ）
     console.log(`[X Evaluation] Fetching tweets for user ID: ${user.userId}, month: ${targetMonth}`);
-    const { tweets: monthTweets, rateLimited, unavailable } = await fetchRecentTweets(bearerToken, user.userId, 100, targetMonth);
+    const { tweets: monthTweets, rateLimited, unavailable, verifiedEmpty } =
+      await fetchRecentTweets(bearerToken, user.userId, 100, targetMonth);
     console.log(`[X Evaluation] Retrieved ${monthTweets.length} tweets in ${targetMonth}, rateLimited: ${rateLimited}`);
 
     if (unavailable) {
@@ -494,13 +502,14 @@ export async function evaluateXAccount(
   // following_countの増加から推定
   const dailyFollows = 0; // Basicプランでは正確な取得不可
 
-  const evaluation = {
+  const evaluation: XEvaluation = {
     followersCount: user.followersCount,
     followingCount: user.followingCount,
     followerGrowthRate,
     dailyFollows,
     meetsDailyFollowGoal: false, // 手動入力が必要
     tweetsInMonth,
+    ...(verifiedEmpty && user.verifiedZeroFollowers ? { verifiedZeroActivity: true } : {}),
     dailyTweetCount,
     meetsDailyTweetGoal: dailyTweetCount >= 2,
     weeklyPlanningTweets,

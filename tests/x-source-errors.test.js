@@ -10,6 +10,7 @@ function fixture(replies = []) {
   const calls = [], module = { exports: {} };
   const sandbox = {
     module, URLSearchParams, console: { log() {}, warn() {}, error() {} }, canMakeRequest: () => true, recordRequest() {},
+    calculateXGrade: () => 'D',
     fetch: async url => { calls.push(url); if (!replies.length) throw new Error('No synthetic reply'); return replies.shift(); },
   };
   runInNewContext(code, sandbox);
@@ -17,6 +18,28 @@ function fixture(replies = []) {
 }
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
 const user = reply(200, { data: { id: '123', username: 'synthetic', public_metrics: {} } });
+
+test('only verified zero posts and zero followers produce a reusable zero-activity result', async () => {
+  const zeroFollowers = reply(200, { data: { id: '123', username: 'synthetic', public_metrics: { followers_count: 0 } } });
+  const emptyTimeline = reply(200, { meta: { result_count: 0 } });
+  const verified = fixture([zeroFollowers, emptyTimeline]);
+  const result = await verified.api.evaluateXAccount('synthetic-token', 'synthetic', '2026-10');
+  assert.equal(result.tweetsInMonth, 0);
+  assert.equal(result.followersCount, 0);
+  assert.equal(result.verifiedZeroActivity, true);
+
+  for (const replies of [
+    [user, emptyTimeline],
+    [zeroFollowers, reply(200, {})],
+    [zeroFollowers, reply(200, { meta: { result_count: 0, next_token: 'another-page' } })],
+    [zeroFollowers, reply(429, {})],
+    [zeroFollowers, reply(503, {})],
+  ]) {
+    const f = fixture(replies);
+    const result = await f.api.evaluateXAccount('synthetic-token', 'synthetic', '2026-10');
+    assert.equal(result.verifiedZeroActivity, undefined);
+  }
+});
 
 test('X rejects an email registration before any provider request', async () => {
   const f = fixture();
